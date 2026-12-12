@@ -37,13 +37,10 @@ st.markdown("""
 .block-container {max-width:1480px;padding-top:3rem;padding-bottom:3rem}
 [data-testid="stMetric"] {border:1px solid #7595a54d;border-radius:12px;padding:12px 16px}
 [data-testid="stMetricValue"] {font-size:clamp(1.2rem,2vw,1.85rem)}
-.mw-header {border-left:5px solid #13847e;padding:12px 20px;background:#65b5c014;
-            border-radius:0 12px 12px 0;margin-bottom:6px}
-.mw-header h1 {font-size:1.9rem;letter-spacing:-.04em;padding:3px 0}
-.mw-header small {color:#168b87;letter-spacing:.13em;font-weight:700}
-.mw-flow {overflow-x:auto;background:#f4f9fb;border:1px solid #d5e5ea;
-          border-radius:14px;padding:8px 12px}
-.mw-flow svg {display:block;width:100%;min-width:675px}
+.mw-header {padding:16px 22px;background:linear-gradient(110deg,#eaf6f6,#f3f8fc);
+            color:#345365;border-radius:12px;margin-bottom:6px}
+.mw-header h1 {color:#153b50;font-size:1.9rem;letter-spacing:-.03em;padding:4px 0}
+.mw-header small {color:#146e71;letter-spacing:.11em;font-weight:700}
 </style>
 """, unsafe_allow_html=True)
 
@@ -53,7 +50,9 @@ def de(wert, stellen=2):
 
 
 def volumen(q):
-    return de(q, 4).rstrip("0").rstrip(",") + " m³/h"
+    if 0 < q < 0.005:
+        return "&lt; 0,01 m³/h"
+    return de(q, 2).rstrip("0").rstrip(",") + " m³/h"
 
 
 def reset():
@@ -78,7 +77,7 @@ def flussbild(konzept, modul):
                      f'fill="white" stroke="{farbe}" stroke-width="1.6"/>')
         text(x+108, y+23, name, farbe, True)
         text(x+108, y+45, volumen(q), farbe)
-        for i, (stoff, stellen) in enumerate([("TDS", 1), ("Bor", 3)]):
+        for i, (stoff, stellen) in enumerate([("TDS", 1), ("Bor", 2)]):
             zeile = y + 71 + i*22
             text(x+15, zeile, stoff, anker="start")
             text(x+201, zeile, de(c[i], stellen) + " mg/L", fett=True, anker="end")
@@ -121,11 +120,12 @@ def flussbild(konzept, modul):
         pfeil("M410 106 V202 H594", 594, 202, OCKER)
         strom(594, 148, "UO-Konzentrat", OCKER)
 
-    breite, hoehe = (1110, 362) if hybrid else (820, 266)
-    titel = f"NF (Modul {modul}) + UO" if hybrid else "UO allein"
-    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {breite} {hoehe}" '
+    # Gleicher Maßstab für beide Konzepte, die kürzere UO-Kette mittig ausrichten.
+    links, hoehe = (0, 362) if hybrid else (-145, 266)
+    titel = f"NF (Modul {modul}) + UO" if hybrid else "UO"
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{links} 0 1110 {hoehe}" '
            f'role="img" aria-label="Prozessfließbild {titel}" font-family="Arial, sans-serif" '
-           f'font-size="16" style="min-width:{int(breite*0.82)}px;max-width:{breite}px;margin:auto">'
+           f'font-size="16">'
            + "".join(teile) + "</svg>")
     st.subheader("Prozessfließbild · " + titel)
     st.image(svg, width="stretch")
@@ -134,10 +134,10 @@ def flussbild(konzept, modul):
 def tabelle(df, datei):
     ansicht = df.copy()
     for spalte in df.select_dtypes("number"):
-        ansicht[spalte] = df[spalte].map(lambda v: de(v, 3))
+        ansicht[spalte] = df[spalte].map(lambda v: de(v, 2))
     st.dataframe(ansicht, hide_index=True, width="stretch")
     st.download_button("CSV herunterladen", df.to_csv(index=False, sep=";", decimal=",",
-                       float_format="%.8f").encode("utf-8-sig"), datei, "text/csv", key=datei)
+                       float_format="%.2f").encode("utf-8-sig"), datei, "text/csv", key=datei)
 
 
 def diagramm(fig, einheit, key, modus="group"):
@@ -145,13 +145,14 @@ def diagramm(fig, einheit, key, modus="group"):
                       barmode=modus, yaxis_title=einheit, separators=",.",
                       legend=dict(orientation="h", y=1.02, yanchor="bottom"),
                       hovermode="x unified")
-    fig.update_yaxes(rangemode="tozero")
+    fig.update_yaxes(rangemode="tozero", tickformat=",.2~f", hoverformat=",.2f")
+    fig.update_traces(hovertemplate="%{y:,.2f}<extra>%{fullData.name}</extra>")
     st.plotly_chart(fig, width="stretch", key=key, config={"displaylogo": False})
 
 
 with st.sidebar:
     st.header("Simulationseingaben")
-    variante = st.radio("Anlagenkonzept", ["UO allein", "NF + UO"], index=1,
+    variante = st.radio("Anlagenkonzept", ["UO", "NF + UO"], index=1,
                         horizontal=True, key="mw_konzept")
     with st.expander("NF – Nanofiltration", expanded=True):
         modul = st.radio("Membranmodul", ["A", "B"], index=1, key="mw_modul",
@@ -174,10 +175,10 @@ with st.sidebar:
     st.button("Standardwerte wiederherstellen", on_click=reset, width="stretch")
 
 konzepte = {name: simuliere(modul, roh, druck, name == "NF + UO", zulauf)
-            for name in ("UO allein", "NF + UO")}
+            for name in ("UO", "NF + UO")}
 aktiv = konzepte[variante]
-st.markdown(f"""<div class="mw-header"><small>AIX-DEZI &nbsp; / &nbsp; STEP CONSULTING</small>
-<h1>Meerwasserentsalzung</h1>{variante} · Modul {modul} · {de(roh[0],0)} mg/L TDS im Zulauf</div>""",
+st.markdown("""<div class="mw-header"><small>AIX-DEZI &nbsp; / &nbsp; STEP CONSULTING</small>
+<h1>Meerwasserentsalzung</h1>Vergleich der Umkehrosmose mit und ohne vorgeschaltete Nanofiltration</div>""",
             unsafe_allow_html=True)
 einzel, vergleich = st.tabs(["Bilanz & Stoffströme", "Konzeptvergleich"])
 
@@ -186,8 +187,8 @@ with einzel:
     kennzahlen = [
         ("Wasserausbeute", de(100 * aktiv.menge / zulauf, 0) + " %"),
         ("TDS im Produkt", de(aktiv.produkt[0], 1) + " mg/L"),
-        ("Bor im Produkt", de(aktiv.produkt[1], 3) + " mg/L"),
-        ("Gesamt-SEC", de(aktiv.sec, 3) + " kWh/m³"),
+        ("Bor im Produkt", de(aktiv.produkt[1], 2) + " mg/L"),
+        ("Gesamt-SEC", de(aktiv.sec, 2) + " kWh/m³"),
     ]
     for spalte, (titel, wert) in zip(st.columns(4), kennzahlen):
         spalte.metric(titel, wert)
@@ -202,12 +203,12 @@ with einzel:
                            y=[d[f"{stoff} [mg/L]"] for d in daten],
                            marker_color=[OCKER if "Konzentrat" in d["Prozessstrom"] else
                                          GRUEN if "Produkt" in d["Prozessstrom"] else BLAU for d in daten],
-                           text=[de(d[f"{stoff} [mg/L]"], 3) for d in daten], textposition="outside", cliponaxis=False))
+                           text=[de(d[f"{stoff} [mg/L]"], 2) for d in daten], textposition="outside", cliponaxis=False))
     diagramm(konz, f"{stoff} [mg/L]", "stroeme")
 
 with vergleich:
     uo, kombi = konzepte.values()
-    st.subheader(f"UO allein und NF + UO mit Modul {modul}")
+    st.subheader(f"UO und NF + UO mit Modul {modul}")
     st.caption(f"Identisches Rohwasser für beide Konzepte · NF-Druck {de(druck,1)} bar")
     ausgabe = []
     for name, konzept in konzepte.items():
@@ -224,7 +225,7 @@ with vergleich:
         for name, farbe in [("UO", BLAU), ("NF", GRUEN)]:
             werte = [k.beitraege.get(name, 0) for k in konzepte.values()]
             fig.add_bar(name=name, x=list(konzepte), y=werte, marker_color=farbe,
-                        text=[de(v, 3) if v else "" for v in werte], textposition="inside")
+                        text=[de(v, 2) if v else "" for v in werte], textposition="inside")
         diagramm(fig, "kWh/m³ Produktwasser", "energie", "stack")
     with r:
         st.subheader("Wasserausbeute")
@@ -239,7 +240,7 @@ with vergleich:
     for (name, konzept), farbe in zip(konzepte.items(), (BLAU, GRUEN)):
         werte = 100 * konzept.rueckhalt
         fig.add_bar(name=name, x=list(STOFFE), y=werte, marker_color=farbe,
-                    text=[de(v, 3) for v in werte], textposition="outside", cliponaxis=False)
+                    text=[de(v, 2) for v in werte], textposition="outside", cliponaxis=False)
     fig.update_yaxes(range=[0, 112])
     diagramm(fig, "Rückhalt [%]", "rueckhalt")
     st.subheader("Qualität des Produktwassers")

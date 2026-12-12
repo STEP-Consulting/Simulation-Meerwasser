@@ -124,7 +124,7 @@ def flussbild(konzept, modul):
            f'font-size="16" style="min-width:{int(breite*0.82)}px;max-width:{breite}px;margin:auto">'
            + "".join(teile) + "</svg>")
     st.subheader("Prozessfließbild · " + titel)
-    st.html('<div class="mw-flow">' + svg + '</div>')
+    st.image(svg, width="stretch")
 
 
 def tabelle(df, datei):

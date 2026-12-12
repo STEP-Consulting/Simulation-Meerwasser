@@ -9,7 +9,7 @@ GRENZEN = {
     "A": ((35000, 42000), (3.06, 3.40), (764, 1290), (306, 401)),
     "B": ((35000, 42000), (3.40, 3.78), (764, 1220), (306, 453)),
 }
-ZULAUF = 100.0  # m³/h
+ZULAUF = 1000.0  # Standardwert in m³/h
 AUSBEUTE = 0.50  # je Stufe
 WIRKUNGSGRAD = 0.70
 UO_IONEN = 0.995  # Modellannahme für Mg und Ca
@@ -111,24 +111,27 @@ class Konzept:
         return sum(self.beitraege.values())
 
     def stroeme(self):
-        yield "Rohwasser", ZULAUF, self.stufen[0].feed
+        zulauf = self.stufen[0].menge
+        yield "Rohwasser", zulauf, self.stufen[0].feed
         for stufe in self.stufen:
             name = "NF-Permeat / UO-Feed" if stufe.name == "NF" else "UO-Permeat / Produkt"
             yield name, stufe.produktmenge, stufe.permeat
             yield stufe.name + "-Konzentrat", stufe.menge - stufe.produktmenge, stufe.konzentrat
         if len(self.stufen) == 2:
             fracht = sum((s.menge - s.produktmenge) * s.konzentrat for s in self.stufen)
-            yield "Gesamtkonzentrat", ZULAUF - self.menge, fracht / (ZULAUF - self.menge)
+            yield "Gesamtkonzentrat", zulauf - self.menge, fracht / (zulauf - self.menge)
 
 
-def simuliere(modul, roh, druck, mit_nf):
+def simuliere(modul, roh, druck, mit_nf, zulauf=ZULAUF):
+    if not np.isfinite(zulauf) or zulauf <= 0:
+        raise ValueError("Der Zulaufvolumenstrom muss positiv und endlich sein.")
     if modul not in GRENZEN or len(roh) != 4 or not 4 <= druck <= 14:
         raise ValueError("Modul, Feed oder NF-Druck ungültig.")
     if any(not low <= wert <= high for wert, (low, high) in zip(roh, GRENZEN[modul])):
         raise ValueError("Rohwasser außerhalb des Eingabebereichs.")
     nf, uo, energie = modell(modul)
     feed = np.asarray(roh, dtype=float)
-    menge = ZULAUF
+    menge = zulauf
     stufen = []
     hinweise = []
     if mit_nf:

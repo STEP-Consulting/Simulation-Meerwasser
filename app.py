@@ -52,6 +52,10 @@ def de(wert, stellen=2):
     return f"{wert:,.{stellen}f}".translate(str.maketrans(",.", ".,"))
 
 
+def volumen(q):
+    return de(q, 4).rstrip("0").rstrip(",") + " m³/h"
+
+
 def reset():
     for key in list(st.session_state):
         if key.startswith("mw_"):
@@ -73,7 +77,7 @@ def flussbild(konzept, modul):
         teile.append(f'<rect x="{x}" y="{y}" width="216" height="108" rx="10" '
                      f'fill="white" stroke="{farbe}" stroke-width="1.6"/>')
         text(x+108, y+23, name, farbe, True)
-        text(x+108, y+45, de(q, 0) + " m³/h", farbe)
+        text(x+108, y+45, volumen(q), farbe)
         for i, (stoff, stellen) in enumerate([("TDS", 1), ("Bor", 3)]):
             zeile = y + 71 + i*22
             text(x+15, zeile, stoff, anker="start")
@@ -154,6 +158,8 @@ with st.sidebar:
                          horizontal=True, format_func=lambda m: "Modul " + m)
         druck = st.slider("NF-Druck [bar]", 4.0, 14.0, 5.0, 0.1, key="mw_druck")
     st.subheader("Rohwasser")
+    zulauf = st.number_input("Zulaufvolumenstrom [m³/h]", min_value=0.01,
+                             value=ZULAUF, step=10.0, format="%.2f", key="mw_zulauf")
     roh = []
     for stoff, (lo, hi), start, schritt in zip(STOFFE, GRENZEN[modul],
             (35000, 3.40, 764, 306), (100, 0.01, 1, 1)):
@@ -164,10 +170,10 @@ with st.sidebar:
             st.session_state[key] = aktuell
         roh.append(st.slider(f"{stoff} [mg/L]", lo, hi, start if key not in st.session_state else None,
                              schritt, key=key))
-    st.caption("100 m³/h Zulauf · 50 % Ausbeute je Stufe")
+    st.caption(f"{volumen(zulauf)} Zulauf · 50 % Ausbeute je Stufe")
     st.button("Standardwerte wiederherstellen", on_click=reset, width="stretch")
 
-konzepte = {name: simuliere(modul, roh, druck, name == "NF + UO")
+konzepte = {name: simuliere(modul, roh, druck, name == "NF + UO", zulauf)
             for name in ("UO allein", "NF + UO")}
 aktiv = konzepte[variante]
 st.markdown(f"""<div class="mw-header"><small>AIX-DEZI &nbsp; / &nbsp; STEP CONSULTING</small>
@@ -178,7 +184,7 @@ einzel, vergleich = st.tabs(["Bilanz & Stoffströme", "Konzeptvergleich"])
 with einzel:
     flussbild(aktiv, modul)
     kennzahlen = [
-        ("Wasserausbeute", de(100 * aktiv.menge / ZULAUF, 0) + " %"),
+        ("Wasserausbeute", de(100 * aktiv.menge / zulauf, 0) + " %"),
         ("TDS im Produkt", de(aktiv.produkt[0], 1) + " mg/L"),
         ("Bor im Produkt", de(aktiv.produkt[1], 3) + " mg/L"),
         ("Gesamt-SEC", de(aktiv.sec, 3) + " kWh/m³"),
@@ -224,9 +230,9 @@ with vergleich:
         st.subheader("Wasserausbeute")
         fig = go.Figure()
         for name, farbe, werte in [("Produkt", GRUEN, [uo.menge, kombi.menge]),
-                                    ("Konzentrat", OCKER, [ZULAUF-uo.menge, ZULAUF-kombi.menge])]:
+                                    ("Konzentrat", OCKER, [zulauf-uo.menge, zulauf-kombi.menge])]:
             fig.add_bar(name=name, x=list(konzepte), y=werte, marker_color=farbe,
-                        text=[de(v, 0) + " m³/h" for v in werte], textposition="inside")
+                        text=[volumen(v) for v in werte], textposition="inside")
         diagramm(fig, "Volumenstrom [m³/h]", "wasser", "stack")
     st.subheader("Gesamtrückhalt")
     fig = go.Figure()

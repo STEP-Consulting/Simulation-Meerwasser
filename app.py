@@ -126,6 +126,7 @@ def flussbild(konzept, modul):
     st.subheader("Prozessfließbild · " + titel)
     st.html('<div class="mw-flow">' + svg + '</div>')
 
+
 def tabelle(df, datei):
     ansicht = df.copy()
     for spalte in df.select_dtypes("number"):

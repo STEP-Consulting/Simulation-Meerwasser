@@ -59,48 +59,72 @@ def reset():
 
 
 def flussbild(konzept, modul):
-    """Echte Volumenströme und Stufendrücke der gewählten Variante."""
+    """Zeichnet die Ströme aus derselben Bilanz wie die Ergebnistabelle."""
     hybrid = len(konzept.stufen) == 2
-    uo = konzept.stufen[-1]
+    daten = {name: (q, c) for name, q, c in konzept.stroeme()}
     teile = []
 
-    def box(x, y, titel, wert, farbe):
-        teile.append(f"""<rect x="{x}" y="{y}" width="174" height="62" rx="10"
-            fill="white" stroke="{farbe}" stroke-width="1.5"/>
-            <text x="{x+87}" y="{y+24}" fill="{farbe}" font-weight="bold">{titel}</text>
-            <text x="{x+87}" y="{y+46}" fill="#18384b">{wert}</text>""")
+    def text(x, y, inhalt, farbe="#18384b", fett=False, anker="middle"):
+        teile.append(f'<text x="{x}" y="{y}" text-anchor="{anker}" fill="{farbe}" '
+                     f'font-weight="{700 if fett else 400}">{inhalt}</text>')
 
-    def pfeil(pfad, farbe=BLAU):
-        teile.append(f'<path d="{pfad}" fill="none" stroke="{farbe}" stroke-width="2" marker-end="url(#tip)"/>')
+    def strom(x, y, name, farbe):
+        q, c = daten[name]
+        teile.append(f'<rect x="{x}" y="{y}" width="216" height="108" rx="10" '
+                     f'fill="white" stroke="{farbe}" stroke-width="1.6"/>')
+        text(x+108, y+23, name, farbe, True)
+        text(x+108, y+45, de(q, 0) + " m³/h", farbe)
+        for i, (stoff, stellen) in enumerate([("TDS", 1), ("Bor", 3)]):
+            zeile = y + 71 + i*22
+            text(x+15, zeile, stoff, anker="start")
+            text(x+201, zeile, de(c[i], stellen) + " mg/L", fett=True, anker="end")
 
-    def menge(q):
-        return de(q, 0) + " m³/h"
+    def stufe(x, s):
+        teile.append(f'<rect x="{x-70}" y="22" width="140" height="84" rx="10" fill="{BLAU}"/>')
+        text(x, 47, s.name, "white", True)
+        text(x, 69, f"Modul {modul}" if s.name == "NF" else "Umkehrosmose", "white")
+        text(x, 91, de(s.druck, 1) + " bar", "white", True)
 
-    box(12, 16, "Meerwasser", menge(ZULAUF), BLAU)
+    def pfeil(pfad, x, y, farbe, unten=False):
+        spitze = "l-5 -9 h10 Z" if unten else "l-9 -5 v10 Z"
+        teile.append(f'<path d="{pfad}" fill="none" stroke="{farbe}" stroke-width="2.4"/>'
+                     f'<path d="M{x} {y} {spitze}" fill="{farbe}"/>')
+
+    uo = konzept.stufen[-1]
+    strom(10, 10, "Rohwasser", BLAU)
     if hybrid:
-        nf = konzept.stufen[0]
-        pfeil("M186 47 H293")
-        box(298, 16, f"NF · Modul {modul}", de(nf.druck, 1) + " bar", BLAU)
-        pfeil("M472 47 H589")
-        teile.append(f'<text x="531" y="34" fill="{BLAU}">{menge(uo.menge)}</text>')
-        pfeil("M385 78 V159 H678", OCKER)
-        teile.append(f'<text x="527" y="146" fill="{OCKER}">NF-Konzentrat · {menge(nf.menge-nf.produktmenge)}</text>')
+        pfeil("M226 64 H267", 267, 64, BLAU)
+        stufe(337, konzept.stufen[0])
+        pfeil("M407 64 H448", 448, 64, BLAU)
+        strom(448, 10, "NF-Permeat / UO-Feed", BLAU)
+        pfeil("M664 64 H705", 705, 64, BLAU)
+        stufe(775, uo)
+        pfeil("M845 64 H884", 884, 64, GRUEN)
+        strom(884, 10, "UO-Permeat / Produkt", GRUEN)
+        for x, name in [(337, "NF-Konzentrat"), (775, "UO-Konzentrat")]:
+            pfeil(f"M{x} 106 V150", x, 150, OCKER, True)
+            strom(x-108, 150, name, OCKER)
+        pfeil("M337 258 V298 H768", 768, 298, OCKER)
+        pfeil("M775 258 V291", 775, 291, OCKER, True)
+        teile.append(f'<circle cx="775" cy="298" r="5" fill="{OCKER}"/>')
+        pfeil("M780 298 H884", 884, 298, OCKER)
+        strom(884, 244, "Gesamtkonzentrat", OCKER)
     else:
-        pfeil("M186 47 H589")
-    box(594, 16, "Umkehrosmose", de(uo.druck, 1) + " bar", BLAU)
-    pfeil("M768 47 H884", GRUEN)
-    box(889, 16, "Produktwasser", menge(konzept.menge), GRUEN)
-    pfeil("M681 78 V159 H884", OCKER)
-    teile.append(f'<text x="785" y="115" fill="{OCKER}">UO · {menge(uo.menge-uo.produktmenge)}</text>')
-    box(889, 128, "Gesamtkonzentrat" if hybrid else "UO-Konzentrat",
-        menge(ZULAUF-konzept.menge), OCKER)
-    svg = f"""<svg viewBox="0 0 1076 204" xmlns="http://www.w3.org/2000/svg" role="img"
-    aria-label="Prozessfließbild mit Mengenströmen" font-family="Arial,sans-serif"
-    font-size="15" text-anchor="middle">
-    <defs><marker id="tip" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto">
-    <path d="M0 0 L6 3 L0 6Z" fill="#466879"/></marker></defs>{''.join(teile)}</svg>"""
-    st.html('<div class="mw-flow">' + svg + '</div>')
+        pfeil("M226 64 H340", 340, 64, BLAU)
+        stufe(410, uo)
+        pfeil("M480 64 H594", 594, 64, GRUEN)
+        strom(594, 10, "UO-Permeat / Produkt", GRUEN)
+        pfeil("M410 106 V202 H594", 594, 202, OCKER)
+        strom(594, 148, "UO-Konzentrat", OCKER)
 
+    breite, hoehe = (1110, 362) if hybrid else (820, 266)
+    titel = f"NF (Modul {modul}) + UO" if hybrid else "UO allein"
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {breite} {hoehe}" '
+           f'role="img" aria-label="Prozessfließbild {titel}" font-family="Arial, sans-serif" '
+           f'font-size="16" style="min-width:{int(breite*0.82)}px;max-width:{breite}px;margin:auto">'
+           + "".join(teile) + "</svg>")
+    st.subheader("Prozessfließbild · " + titel)
+    st.html('<div class="mw-flow">' + svg + '</div>')
 
 def tabelle(df, datei):
     ansicht = df.copy()

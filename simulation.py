@@ -5,7 +5,8 @@ from functools import lru_cache
 import numpy as np
 
 STOFFE = ("TDS", "Bor", "Mg²⁺", "Ca²⁺")
-GRENZEN = {
+GRENZEN = ((35000, 42000), (3.06, 3.78), (764, 1290), (306, 453))
+NF_MESSBEREICHE = {
     "A": ((35000, 42000), (3.06, 3.40), (764, 1290), (306, 401)),
     "B": ((35000, 42000), (3.40, 3.78), (764, 1220), (306, 453)),
 }
@@ -55,12 +56,17 @@ def regression(daten, anzahl):
     return np.array(koeffizienten).T
 
 
-@lru_cache(maxsize=2)
-def modell(modul):
-    nf = np.array(NF_DATEN[modul])
-    uo = np.array(REFERENZ + NACH_NF[modul])
+@lru_cache(maxsize=1)
+def uo_modell():
+    """MWUO1 bis MWUO6 jeweils einmal, analog zu Modell B, Zeilen 36–41."""
+    uo = np.array(REFERENZ + NACH_NF["B"] + NACH_NF["A"])
     energie = np.polyfit(uo[:, 0], uo[:, -1], 1)
-    return regression(nf, 4), regression(uo, 2), energie
+    return regression(uo, 2), energie
+
+
+@lru_cache(maxsize=2)
+def nf_modell(modul):
+    return regression(np.array(NF_DATEN[modul]), 4)
 
 
 @dataclass
@@ -125,16 +131,21 @@ class Konzept:
 def simuliere(modul, roh, druck, mit_nf, zulauf=ZULAUF):
     if not np.isfinite(zulauf) or zulauf <= 0:
         raise ValueError("Der Zulaufvolumenstrom muss positiv und endlich sein.")
-    if modul not in GRENZEN or len(roh) != 4 or not 4 <= druck <= 14:
+    if len(roh) != 4 or (mit_nf and (modul not in NF_DATEN or not 4 <= druck <= 14)):
         raise ValueError("Modul, Feed oder NF-Druck ungültig.")
-    if any(not low <= wert <= high for wert, (low, high) in zip(roh, GRENZEN[modul])):
+    if any(not low <= wert <= high for wert, (low, high) in zip(roh, GRENZEN)):
         raise ValueError("Rohwasser außerhalb des Eingabebereichs.")
-    nf, uo, energie = modell(modul)
+    uo, energie = uo_modell()
     feed = np.asarray(roh, dtype=float)
     menge = zulauf
     stufen = []
     hinweise = []
     if mit_nf:
+        nf = nf_modell(modul)
+        for stoff, wert, (lo, hi) in zip(STOFFE[1:], feed[1:], NF_MESSBEREICHE[modul][1:]):
+            if not lo <= wert <= hi:
+                bereich = f"{lo}–{hi}".replace(".", ",")
+                hinweise.append(f"NF-Modul {modul} extrapoliert für {stoff} außerhalb von {bereich} mg/L.")
         werte = feed.copy()
         if modul == "A":
             werte[0] = np.clip(feed[0], 34700, 34800)

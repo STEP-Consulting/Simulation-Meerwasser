@@ -162,14 +162,10 @@ with st.sidebar:
     zulauf = st.number_input("Zulaufvolumenstrom [m³/h]", min_value=0.01,
                              value=ZULAUF, step=10.0, format="%.2f", key="mw_zulauf")
     roh = []
-    for stoff, (lo, hi), start, schritt in zip(STOFFE, GRENZEN[modul],
+    for stoff, (lo, hi), start, schritt in zip(STOFFE, GRENZEN,
             (35000, 3.40, 764, 306), (100, 0.01, 1, 1)):
         key = "mw_" + stoff
-        # Bei einem Modulwechsel nur Werte außerhalb der neuen Grenzen anpassen.
-        aktuell = min(hi, max(lo, st.session_state.get(key, start)))
-        if key in st.session_state:
-            st.session_state[key] = aktuell
-        roh.append(st.slider(f"{stoff} [mg/L]", lo, hi, start if key not in st.session_state else None,
+        roh.append(st.slider(f"{stoff} [mg/L]", lo, hi, start,
                              schritt, key=key))
     st.caption(f"{volumen(zulauf)} Zulauf · 50 % Ausbeute je Stufe")
     st.button("Standardwerte wiederherstellen", on_click=reset, width="stretch")
@@ -216,7 +212,7 @@ with vergleich:
             ausgabe.append([name, stufe.name, stufe.sec, *stufe.rueckhalt * 100])
         ausgabe.append([name, "Gesamt", konzept.sec, *konzept.rueckhalt * 100])
     tabelle(pd.DataFrame(ausgabe, columns=["Konzept", "Stufe", "SEC [kWh/m³]",
-             *[s + " [%]" for s in STOFFE]]), f"Vergleich_Modul_{modul}.csv")
+             *[f"Rückhalt {s} [%]" for s in STOFFE]]), f"Vergleich_Modul_{modul}.csv")
     st.caption("SEC je m³ Stufenpermeat bzw. Endprodukt. Rückhalt bezogen auf den jeweiligen Stufenzulauf bzw. das Rohwasser.")
     l, r = st.columns(2)
     with l:
@@ -247,10 +243,13 @@ with vergleich:
     tabelle(pd.DataFrame([[name, *k.produkt] for name, k in konzepte.items()],
             columns=["Konzept", *[s+" [mg/L]" for s in STOFFE]]), f"Produktwasser_{modul}.csv")
 
-st.info(" ".join(kombi.hinweise), icon="ℹ️")
+if kombi.hinweise:
+    st.info("NF + UO · " + " ".join(kombi.hinweise), icon="ℹ️")
 with st.expander("Modellannahmen und Gültigkeitsbereich"):
-    st.write("Grundlage ist die Meerwassersimulation 15-1. Je nach Modul verwendet die Arbeitsmappe "
-             "eine eigene UO-Regression. Deshalb kann sich auch die UO-Referenz beim Modulwechsel ändern.")
+    st.write("Die UO-Referenz bleibt bei gleichem Rohwasser für beide Module gleich. "
+             "Die Regressionen für Rückhalt und Energie nutzen alle sechs UO-Simulationspunkte "
+             "aus 15-1 und setzen vergleichbare UO-Bedingungen voraus. Nach NF wird der UO-Druck "
+             "aus dem Permeat-TDS und den beiden Druckstützpunkten des jeweiligen Moduls berechnet.")
     st.write("Die NF arbeitet mit 70 % Pumpenwirkungsgrad. Die UO-Rückhalte für Magnesium und Calcium "
              "sind mit je 99,5 % angesetzt. Der UO-Druck folgt dem jeweiligen Feed-TDS.")
     st.write("Bei 50 % Ausbeute je Stufe benötigt die Kombination 2 m³ NF-Permeat je m³ Endprodukt. "

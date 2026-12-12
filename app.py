@@ -6,7 +6,184 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from simulation import GRENZEN, STOFFE, ZULAUF, simuliere
+# Rechenmodell mit gemeinsamer UO-Referenz
+from dataclasses import dataclass
+from functools import lru_cache
+
+import numpy as np
+
+STOFFE = ("TDS", "Bor", "Mg²⁺", "Ca²⁺")
+GRENZEN = ((35000, 42000), (3.06, 3.78), (764, 1290), (306, 453))
+NF_MESSBEREICHE = {
+    "A": ((35000, 42000), (3.06, 3.40), (764, 1290), (306, 401)),
+    "B": ((35000, 42000), (3.40, 3.78), (764, 1220), (306, 453)),
+}
+ZULAUF = 1000.0  # Standardwert in m³/h
+AUSBEUTE = 0.50  # je Stufe
+WIRKUNGSGRAD = 0.70
+UO_IONEN = 0.995  # Modellannahme für Mg und Ca
+
+# Druck [bar], dann je Stoff Feed und Permeat [mg/L] in der Reihenfolge STOFFE.
+NF_DATEN = {
+    "A": [
+        (5, 34800, 30400, 3.06, 3, 1290, 741, 401, 287),
+        (12, 34800, 27800, 3.06, 2.89, 1290, 542, 401, 239),
+        (5, 34700, 29700, 3.4, 3.01, 764, 557, 306, 251),
+        (12, 34700, 29700, 3.4, 3.08, 764, 462, 306, 234),
+    ],
+    "B": [
+        (5, 34700, 27200, 3.4, 2.92, 764, 202, 306, 144),
+        (12, 34700, 24900, 3.4, 3.08, 764, 123, 306, 107),
+        (12, 27800, 20500, 3.78, 3.54, 1220, 10.9, 453, 17.4),
+    ],
+}
+# UO: Druck, TDS-Paar, Bor-Paar und SEC [kWh/m³ Stufenpermeat].
+REFERENZ = [
+    (57.2, 35000, 166.9659894488673, 4.5, 0.71, 3.98),
+    (66.7, 42000, 170.09593119417897, 4.5, 0.95, 4.64),
+]
+NACH_NF = {
+    "A": [
+        (61.9, 38333.3333333333, 188.87878787879, 3.93103448275862, 0.620689655172414, 4.31),
+        (57.2, 35500, 169.351217869565, 3.5948275862069, 0.567183908045978, 3.98),
+    ],
+    "B": [
+        (47.2, 30291.164658634538, 196.9734578384769, 3.527377521613832, 0.5569543455179736, 3.28),
+        (46.2, 28393.574297188756, 129.3980599442219, 3.2291066282420746, 0.5098589413013803, 3.21),
+    ],
+}
+
+
+def regression(daten, anzahl):
+    """Je Stoff R = a + b * Feedkonzentration + d * Druck."""
+    koeffizienten = []
+    for i in range(anzahl):
+        feed, permeat = daten[:, 1 + 2*i:3 + 2*i].T
+        matrix = np.column_stack((np.ones(len(feed)), feed, daten[:, 0]))
+        koeffizienten.append(np.linalg.lstsq(matrix, 1 - permeat / feed, rcond=None)[0])
+    return np.array(koeffizienten).T
+
+
+@lru_cache(maxsize=1)
+def uo_modell():
+    """MWUO1 bis MWUO6 jeweils einmal, analog zu Modell B, Zeilen 36–41."""
+    uo = np.array(REFERENZ + NACH_NF["B"] + NACH_NF["A"])
+    energie = np.polyfit(uo[:, 0], uo[:, -1], 1)
+    return regression(uo, 2), energie
+
+
+@lru_cache(maxsize=2)
+def nf_modell(modul):
+    return regression(np.array(NF_DATEN[modul]), 4)
+
+
+@dataclass
+class Stufe:
+    name: str
+    menge: float
+    feed: np.ndarray
+    druck: float
+    sec: float
+    rueckhalt: np.ndarray
+
+    @property
+    def permeat(self):
+        return self.feed * (1 - self.rueckhalt)
+
+    @property
+    def produktmenge(self):
+        return self.menge * AUSBEUTE
+
+    @property
+    def konzentrat(self):
+        return (self.feed - AUSBEUTE * self.permeat) / (1 - AUSBEUTE)
+
+
+@dataclass
+class Konzept:
+    stufen: list[Stufe]
+    hinweise: list[str]
+
+    @property
+    def produkt(self):
+        return self.stufen[-1].permeat
+
+    @property
+    def menge(self):
+        return self.stufen[-1].produktmenge
+
+    @property
+    def rueckhalt(self):
+        return 1 - self.produkt / self.stufen[0].feed
+
+    @property
+    def beitraege(self):
+        return {s.name: s.sec * s.produktmenge / self.menge for s in self.stufen}
+
+    @property
+    def sec(self):
+        return sum(self.beitraege.values())
+
+    def stroeme(self):
+        zulauf = self.stufen[0].menge
+        yield "Rohwasser", zulauf, self.stufen[0].feed
+        for stufe in self.stufen:
+            name = "NF-Permeat / UO-Feed" if stufe.name == "NF" else "UO-Permeat / Produkt"
+            yield name, stufe.produktmenge, stufe.permeat
+            yield stufe.name + "-Konzentrat", stufe.menge - stufe.produktmenge, stufe.konzentrat
+        if len(self.stufen) == 2:
+            fracht = sum((s.menge - s.produktmenge) * s.konzentrat for s in self.stufen)
+            yield "Gesamtkonzentrat", zulauf - self.menge, fracht / (zulauf - self.menge)
+
+
+def simuliere(modul, roh, druck, mit_nf, zulauf=ZULAUF):
+    if not np.isfinite(zulauf) or zulauf <= 0:
+        raise ValueError("Der Zulaufvolumenstrom muss positiv und endlich sein.")
+    if len(roh) != 4 or (mit_nf and (modul not in NF_DATEN or not 4 <= druck <= 14)):
+        raise ValueError("Modul, Feed oder NF-Druck ungültig.")
+    if any(not low <= wert <= high for wert, (low, high) in zip(roh, GRENZEN)):
+        raise ValueError("Rohwasser außerhalb des Eingabebereichs.")
+    uo, energie = uo_modell()
+    feed = np.asarray(roh, dtype=float)
+    menge = zulauf
+    stufen = []
+    hinweise = []
+    if mit_nf:
+        nf = nf_modell(modul)
+        for stoff, wert, (lo, hi) in zip(STOFFE[1:], feed[1:], NF_MESSBEREICHE[modul][1:]):
+            if not lo <= wert <= hi:
+                bereich = f"{lo}–{hi}".replace(".", ",")
+                hinweise.append(f"NF-Modul {modul} extrapoliert für {stoff} außerhalb von {bereich} mg/L.")
+        werte = feed.copy()
+        if modul == "A":
+            werte[0] = np.clip(feed[0], 34700, 34800)
+            hinweise.append("Modul A berechnet den TDS-Rückhalt am oberen Messwert von 34.800 mg/L. Für die Bilanz gilt der eingegebene TDS.")
+        else:
+            hinweise.append("Der TDS-Rückhalt für Modul B ist über die gemessenen 27.800–34.700 mg/L hinaus extrapoliert.")
+        if not 5 <= druck <= 12:
+            hinweise.append("Der NF-Druck liegt außerhalb der Messspanne von 5 bis 12 bar.")
+        a, b, d = nf
+        r = a + b * werte + d * druck
+        if np.any((r < 0) | (r > 1)):
+            hinweise.append("Das Modell begrenzt den NF-Rückhalt auf 0 bis 100 %.")
+        sec = druck / (36 * WIRKUNGSGRAD * AUSBEUTE)
+        stufe = Stufe("NF", menge, feed, druck, sec, np.clip(r, 0, 1))
+        stufen.append(stufe)
+        feed, menge = stufe.permeat, stufe.produktmenge
+
+    punkt1, punkt2 = NACH_NF[modul] if mit_nf else REFERENZ
+    faktor = (feed[0] - punkt1[1]) / (punkt2[1] - punkt1[1])
+    if not 0 <= faktor <= 1:
+        hinweise.append("Der UO-Druck ist aus dem TDS außerhalb der beiden UO-Stützpunkte extrapoliert.")
+    p_uo = punkt1[0] + faktor * (punkt2[0] - punkt1[0])
+    a, b, d = uo
+    r = np.r_[a + b * feed[:2] + d * p_uo, UO_IONEN, UO_IONEN]
+    if np.any((r < 0) | (r > 1)):
+        hinweise.append("Das Modell begrenzt den UO-Rückhalt auf 0 bis 100 %.")
+    stufen.append(Stufe("UO", menge, feed, p_uo, np.polyval(energie, p_uo), np.clip(r, 0, 1)))
+    return Konzept(stufen, hinweise)
+
+# Streamlit-Oberfläche
 
 st.set_page_config(page_title="AIX-DEZI · Meerwasser", page_icon="🌊", layout="wide",
                    initial_sidebar_state="expanded")
@@ -256,3 +433,4 @@ with st.expander("Modellannahmen und Gültigkeitsbereich"):
              "Die Energieangaben enthalten keine zusätzliche Energierückgewinnung oder Nebenaggregate.")
     st.write("Das Modell beruht auf zwei NF-Feedmatrizen pro Modul. Frei kombinierte Eingaben können "
              "davon abweichen. Die Borprognose der UO ist vorläufig.")
+

@@ -312,6 +312,11 @@ def tabelle(df, datei):
     ansicht = df.copy()
     for spalte in df.select_dtypes("number"):
         ansicht[spalte] = df[spalte].map(lambda v: de(v, 2))
+    if "Stufe" in ansicht.columns:
+        gesamtzeilen = ansicht.index[ansicht["Stufe"] == "Gesamt"]
+        ansicht = ansicht.style.set_properties(
+            subset=pd.IndexSlice[gesamtzeilen, :],
+            **{"background-color": "#E4F4F2", "color": "#124E52", "font-weight": "bold"})
     st.dataframe(ansicht, hide_index=True, width="stretch")
     st.download_button("CSV herunterladen", df.to_csv(index=False, sep=";", decimal=",",
                        float_format="%.2f").encode("utf-8-sig"), datei, "text/csv", key=datei)

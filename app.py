@@ -332,6 +332,42 @@ def diagramm(fig, einheit, key, modus="group"):
     st.plotly_chart(fig, width="stretch", key=key, config={"displaylogo": False})
 
 
+def rueckhalt_diagramm(uo, kombi):
+    """Beiträge beider Stufen bezogen auf die Rohwasserkonzentration."""
+    nf, nach_nf = kombi.stufen
+    nf_pp = 100 * nf.rueckhalt
+    uo_pp = (100 - nf_pp) * nach_nf.rueckhalt
+    positionen = [3*i+j for i in range(len(STOFFE)) for j in (0, 1)]
+    gesamt = (100 * np.column_stack((uo.rueckhalt, kombi.rueckhalt))).ravel()
+    fig = go.Figure()
+    for name, farbe, werte in [
+        ("Nanofiltration (NF)", "#058379", np.column_stack((np.zeros_like(nf_pp), nf_pp))),
+        ("Umkehrosmose (UO)", "#174F78", np.column_stack((100 * uo.rueckhalt, uo_pp))),
+    ]:
+        werte = werte.ravel()
+        fig.add_bar(name=name, x=positionen, y=werte.tolist(), width=0.8,
+                    marker_color=farbe, textposition="inside", insidetextanchor="middle",
+                    textfont=dict(color="white", size=15), textangle=0,
+                    text=[de(v) if v >= 5 else "" for v in werte],
+                    customdata=[[STOFFE[i//2], "NF + UO" if i%2 else "UO", de(v), de(gesamt[i])]
+                                for i, v in enumerate(werte)],
+                    hovertemplate=("%{customdata[0]} · %{customdata[1]}<br>" + name +
+                                   " · %{customdata[2]} Prozentpunkte<br>Gesamt %{customdata[3]} %<extra></extra>"))
+    for x, wert in zip(positionen, gesamt):
+        fig.add_annotation(x=x, y=wert, text=f"<b>{de(wert)} %</b>",
+                           showarrow=False, yshift=13)
+    for i, stoff in enumerate(STOFFE):
+        fig.add_annotation(x=3*i+0.5, y=0, yref="paper", yshift=-46,
+                           text=f"<b>{stoff}</b>", font_size=16, showarrow=False)
+    fig.update_layout(barmode="stack", height=490, margin=dict(t=45, b=70, l=12, r=12),
+                      legend=dict(orientation="h", x=1, xanchor="right", y=1.02, yanchor="bottom"),
+                      uniformtext=dict(minsize=10, mode="hide"))
+    fig.update_xaxes(tickvals=positionen, ticktext=["UO", "NF + UO"] * len(STOFFE),
+                     range=[-0.8, positionen[-1]+0.8], showgrid=False, zeroline=False)
+    fig.update_yaxes(range=[0, 112], dtick=20, ticksuffix=" %")
+    return fig
+
+
 with st.sidebar:
     st.header("Simulationseingaben")
     variante = st.radio("Anlagenkonzept", ["UO", "NF + UO"], index=1,
@@ -414,13 +450,12 @@ with vergleich:
                         text=[volumen(v) for v in werte], textposition="inside")
         diagramm(fig, "Volumenstrom [m³/h]", "wasser", "stack")
     st.subheader("Gesamtrückhalt")
-    fig = go.Figure()
-    for (name, konzept), farbe in zip(konzepte.items(), (BLAU, GRUEN)):
-        werte = 100 * konzept.rueckhalt
-        fig.add_bar(name=name, x=list(STOFFE), y=werte, marker_color=farbe,
-                    text=[de(v, 2) for v in werte], textposition="outside", cliponaxis=False)
-    fig.update_yaxes(range=[0, 112])
-    diagramm(fig, "Rückhalt [%]", "rueckhalt")
+    st.caption(f"Modul {modul} · NF-Druck {de(druck, 1)} bar · Rohwasser in mg/L · " +
+               " / ".join(f"{s} {de(v, 2 if s == 'Bor' else 0)}" for s, v in zip(STOFFE, roh)))
+    st.plotly_chart(rueckhalt_diagramm(uo, kombi), width="stretch", key="rueckhalt",
+                    config={"displaylogo": False})
+    st.caption("Über den Balken steht der Gesamtrückhalt in %. Die Beiträge von NF und UO "
+               "sind in Prozentpunkten bezogen auf das Rohwasser angegeben.")
     st.subheader("Qualität des Produktwassers")
     tabelle(pd.DataFrame([[name, *k.produkt] for name, k in konzepte.items()],
             columns=["Konzept", *[s+" [mg/L]" for s in STOFFE]]), f"Produktwasser_{modul}.csv")

@@ -238,74 +238,74 @@ def reset():
             del st.session_state[key]
 
 
-def flussbild(konzept, modul):
-    """Zeichnet die Ströme aus derselben Bilanz wie die Ergebnistabelle."""
+def klassisches_svg(konzept, modul):
+    """Gemeinsamer Maßstab und Stromdaten aus der Wasser- und Stoffbilanz."""
     hybrid = len(konzept.stufen) == 2
     daten = {name: (q, c) for name, q, c in konzept.stroeme()}
-    teile = []
+    hoehe = 355 if hybrid else 250
+    teile = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1320 {hoehe}" '
+        'font-family="Segoe UI, Arial, sans-serif" fill="#142939">',
+        '<rect width="100%" height="100%" fill="white"/>',
+    ]
 
-    def text(x, y, inhalt, farbe="#18384b", fett=False, anker="middle"):
-        teile.append(f'<text x="{x}" y="{y}" text-anchor="{anker}" fill="{farbe}" '
-                     f'font-weight="{700 if fett else 400}">{inhalt}</text>')
+    def text(x, y, wert, groesse=16, gewicht=400, anker="start", farbe="#142939"):
+        teile.append(f'<text x="{x}" y="{y + groesse * 0.34}" font-size="{groesse}" '
+                     f'font-weight="{gewicht}" text-anchor="{anker}" fill="{farbe}">{wert}</text>')
 
-    def strom(x, y, name, farbe):
+    def strom(x, y, name, titel=None):
         q, c = daten[name]
-        teile.append(f'<rect x="{x}" y="{y}" width="216" height="108" rx="10" '
-                     f'fill="white" stroke="{farbe}" stroke-width="1.6"/>')
-        text(x+108, y+23, name, farbe, True)
-        text(x+108, y+45, volumen(q), farbe)
-        for i, (stoff, stellen) in enumerate([("TDS", 1), ("Bor", 2)]):
-            zeile = y + 71 + i*22
-            text(x+15, zeile, stoff, anker="start")
-            text(x+201, zeile, de(c[i], stellen) + " mg/L", fett=True, anker="end")
+        text(x, y, titel or name, 18, 700)
+        menge = volumen(q).removesuffix(" m³/h")
+        zeilen = [("Volumenstrom", menge, "m³/h"),
+                  ("TDS", de(c[0], 1), "mg/L"), ("Bor", de(c[1], 2), "mg/L")]
+        for i, (label, wert, einheit) in enumerate(zeilen):
+            pos = y + 28 + 23*i
+            text(x, pos, label, 15, farbe="#536877")
+            text(x+170, pos, wert, 16 if len(wert) <= 8 else 13, 600, "end")
+            text(x+178, pos, einheit, 15, farbe="#536877")
 
     def stufe(x, s):
-        teile.append(f'<rect x="{x-70}" y="22" width="140" height="84" rx="10" fill="{BLAU}"/>')
-        text(x, 47, s.name, "white", True)
-        text(x, 69, f"Modul {modul}" if s.name == "NF" else "Umkehrosmose", "white")
-        text(x, 91, de(s.druck, 1) + " bar", "white", True)
+        teile.append(f'<rect x="{x-74}" y="81" width="148" height="88" rx="8" '
+                     'fill="white" stroke="#151d22" stroke-width="1.8"/>')
+        text(x, 105, s.name, 21, 700, "middle")
+        text(x, 129, "Nanofiltration" if s.name == "NF" else "Umkehrosmose", 15, 400, "middle")
+        zusatz = f"Modul {modul} · " if s.name == "NF" else ""
+        text(x, 151, zusatz + de(s.druck, 1) + " bar", 14, 400, "middle")
 
-    def pfeil(pfad, x, y, farbe, unten=False):
-        spitze = "l-5 -9 h10 Z" if unten else "l-9 -5 v10 Z"
-        teile.append(f'<path d="{pfad}" fill="none" stroke="{farbe}" stroke-width="2.4"/>'
-                     f'<path d="M{x} {y} {spitze}" fill="{farbe}"/>')
+    def leitung(pfad, x=None, y=None):
+        teile.append(f'<path d="{pfad}" fill="none" stroke="#142939" stroke-width="2"/>')
+        if x is not None:
+            teile.append(f'<path d="M{x} {y} l-10 -4 v8 Z"/>')
 
-    uo = konzept.stufen[-1]
-    strom(10, 10, "Rohwasser", BLAU)
+    uo = 792 if hybrid else 605
+    strom(32, 87, "Rohwasser")
+    ziel = 301 if hybrid else uo-74
+    leitung(f"M260 125 H{ziel}", ziel, 125)
     if hybrid:
-        pfeil("M226 64 H267", 267, 64, BLAU)
-        stufe(337, konzept.stufen[0])
-        pfeil("M407 64 H448", 448, 64, BLAU)
-        strom(448, 10, "NF-Permeat / UO-Feed", BLAU)
-        pfeil("M664 64 H705", 705, 64, BLAU)
-        stufe(775, uo)
-        pfeil("M845 64 H884", 884, 64, GRUEN)
-        strom(884, 10, "UO-Permeat / Produkt", GRUEN)
-        for x, name in [(337, "NF-Konzentrat"), (775, "UO-Konzentrat")]:
-            pfeil(f"M{x} 106 V150", x, 150, OCKER, True)
-            strom(x-108, 150, name, OCKER)
-        pfeil("M337 258 V298 H768", 768, 298, OCKER)
-        pfeil("M775 258 V291", 775, 291, OCKER, True)
-        teile.append(f'<circle cx="775" cy="298" r="5" fill="{OCKER}"/>')
-        pfeil("M780 298 H884", 884, 298, OCKER)
-        strom(884, 244, "Gesamtkonzentrat", OCKER)
+        stufe(375, konzept.stufen[0])
+        leitung("M449 125 H718", 718, 125)
+        strom(475, 20, "NF-Permeat / UO-Feed", "NF-Permeat")
+    stufe(uo, konzept.stufen[-1])
+    leitung(f"M{uo+74} 106 h25 q12 0 12 -12 V75 q0 -12 12 -12 H1040", 1040, 63)
+    strom(1068, 25, "UO-Permeat / Produkt", "Produkt")
+    if hybrid:
+        leitung("M375 169 V279 q0 12 12 12 H1040", 1040, 291)
+        leitung("M792 169 V291")
+        teile.append('<circle cx="792" cy="291" r="5"/>')
+        strom(475, 185, "NF-Konzentrat")
+        strom(818, 185, "UO-Konzentrat")
+        strom(1068, 253, "Gesamtkonzentrat")
     else:
-        pfeil("M226 64 H340", 340, 64, BLAU)
-        stufe(410, uo)
-        pfeil("M480 64 H594", 594, 64, GRUEN)
-        strom(594, 10, "UO-Permeat / Produkt", GRUEN)
-        pfeil("M410 106 V202 H594", 594, 202, OCKER)
-        strom(594, 148, "UO-Konzentrat", OCKER)
+        leitung(f"M{uo+74} 144 h25 q12 0 12 12 V175 q0 12 12 12 H1040", 1040, 187)
+        strom(1068, 149, "UO-Konzentrat")
+    return "".join(teile) + "</svg>"
 
-    # Gleicher Maßstab für beide Konzepte, die kürzere UO-Kette mittig ausrichten.
-    links, hoehe = (0, 362) if hybrid else (-145, 266)
-    titel = f"NF (Modul {modul}) + UO" if hybrid else "UO"
-    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{links} 0 1110 {hoehe}" '
-           f'role="img" aria-label="Prozessfließbild {titel}" font-family="Arial, sans-serif" '
-           f'font-size="16">'
-           + "".join(teile) + "</svg>")
+
+def flussbild(konzept, modul):
+    titel = f"NF (Modul {modul}) + UO" if len(konzept.stufen) == 2 else "UO"
     st.subheader("Prozessfließbild · " + titel)
-    st.image(svg, width="stretch")
+    st.image(klassisches_svg(konzept, modul), width="stretch")
 
 
 def tabelle(df, datei):

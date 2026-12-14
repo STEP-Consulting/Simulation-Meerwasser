@@ -334,39 +334,66 @@ def diagramm(fig, einheit, key, modus="group"):
     st.plotly_chart(fig, width="stretch", key=key, config={"displaylogo": False})
 
 
-def rueckhalt_diagramm(uo, kombi):
-    """Beiträge beider Stufen bezogen auf die Rohwasserkonzentration."""
-    nf, nach_nf = kombi.stufen
-    nf_pp = 100 * nf.rueckhalt
-    uo_pp = (100 - nf_pp) * nach_nf.rueckhalt
-    positionen = [3*i+j for i in range(len(STOFFE)) for j in (0, 1)]
-    gesamt = (100 * np.column_stack((uo.rueckhalt, kombi.rueckhalt))).ravel()
+def vergleich_diagramm(uo, kombi):
+    """Je Konzept vier Stoffbalken (links) und ein SEC-Balken (rechts)."""
     fig = go.Figure()
-    for name, farbe, werte in [
-        ("Nanofiltration (NF)", "#058379", np.column_stack((np.zeros_like(nf_pp), nf_pp))),
-        ("Umkehrosmose (UO)", "#174F78", np.column_stack((100 * uo.rueckhalt, uo_pp))),
-    ]:
-        werte = werte.ravel()
-        fig.add_bar(name=name, x=positionen, y=werte.tolist(), width=0.8,
-                    marker_color=farbe, textposition="inside", insidetextanchor="middle",
-                    textfont=dict(color="white", size=15), textangle=0,
-                    text=[de(v) if v >= 5 else "" for v in werte],
-                    customdata=[[STOFFE[i//2], "NF + UO" if i%2 else "UO", de(v), de(gesamt[i])]
-                                for i, v in enumerate(werte)],
-                    hovertemplate=("%{customdata[0]} · %{customdata[1]}<br>" + name +
-                                   " · %{customdata[2]} Prozentpunkte<br>Gesamt %{customdata[3]} %<extra></extra>"))
-    for x, wert in zip(positionen, gesamt):
-        fig.add_annotation(x=x, y=wert, text=f"<b>{de(wert)} %</b>",
-                           showarrow=False, yshift=13)
-    for i, stoff in enumerate(STOFFE):
-        fig.add_annotation(x=3*i+0.5, y=0, yref="paper", yshift=-46,
-                           text=f"<b>{stoff}</b>", font_size=16, showarrow=False)
-    fig.update_layout(barmode="stack", height=490, margin=dict(t=45, b=70, l=12, r=12),
-                      legend=dict(orientation="h", x=1, xanchor="right", y=1.02, yanchor="bottom"),
-                      uniformtext=dict(minsize=10, mode="hide"))
-    fig.update_xaxes(tickvals=positionen, ticktext=["UO", "NF + UO"] * len(STOFFE),
-                     range=[-0.8, positionen[-1]+0.8], showgrid=False, zeroline=False)
-    fig.update_yaxes(range=[0, 112], dtick=20, ticksuffix=" %")
+    farben = {"NF": "#058379", "UO": "#174F78"}
+    namen = {"NF": "Nanofiltration (NF)", "UO": "Umkehrosmose (UO)"}
+    x_stoff = []
+    x_sec = []
+    daten = {"y": [], "y2": []}
+    for start, titel, k in [(0, "UO", uo), (6, "NF + UO", kombi)]:
+        nf_pp = 100 * k.stufen[0].rueckhalt if len(k.stufen) == 2 else np.zeros(len(STOFFE))
+        for i, stoff in enumerate(STOFFE):
+            x_stoff.append(start + i)
+            daten["y"].append((titel, stoff, 100 * k.rueckhalt[i], nf_pp[i]))
+        x_sec.append(start + len(STOFFE))
+        daten["y2"].append((titel, "SEC", k.sec, k.beitraege.get("NF", 0)))
+        fig.add_annotation(x=start + 2, y=0, yref="paper", yshift=-51,
+                           text=f"<b>{titel}</b>", showarrow=False, font_size=16)
+    fig.add_vline(x=5, line_width=1, line_color="#97ABB5", line_dash="dot")
+
+    for achse, xs in [("y", x_stoff), ("y2", x_sec)]:
+        energie = achse == "y2"
+        einheit = "kWh/m³" if energie else "PP"
+        suffix = "" if energie else " %"
+        for x, (_, _, gesamt, _) in zip(xs, daten[achse]):
+            fig.add_annotation(x=x, y=gesamt, yref=achse, showarrow=False,
+                               text=f"<b>{de(gesamt)}{suffix}</b>", yshift=14,
+                               font=dict(size=13, color="#B5570D") if energie else dict(size=13))
+        for stufe in ("NF", "UO"):
+            werte, texte, details = [], [], []
+            for titel, parameter, gesamt, nf in daten[achse]:
+                # Nur die Beschriftung ausgleichen. Balkenhöhen bleiben ungerundet.
+                wert = nf if stufe == "NF" else gesamt - nf
+                anzeige = round(nf, 2) if stufe == "NF" else round(gesamt, 2) - round(nf, 2)
+                werte.append(wert)
+                texte.append(de(anzeige) if wert >= (0.4 if energie else 7) else "")
+                details.append([titel, parameter, de(wert, 4), de(gesamt, 4)])
+            fig.add_bar(x=xs, y=werte, yaxis=achse, width=0.76,
+                        name=namen[stufe], legendgroup=stufe, showlegend=not energie,
+                        marker_color=farben[stufe], text=texte, textangle=0,
+                        textposition="inside", insidetextanchor="middle",
+                        textfont=dict(size=14, color="white"), customdata=details,
+                        hovertemplate=("<b>%{customdata[0]} · %{customdata[1]}</b><br>" +
+                                       stufe + ": %{customdata[2]} " + einheit +
+                                       "<br>Gesamt: %{customdata[3]}" +
+                                       (" kWh/m³" if energie else " %") + "<extra></extra>"))
+
+    maximum = max(6, int(np.ceil(max(uo.sec, kombi.sec) * 1.12)))
+    fig.update_layout(
+        barmode="stack", height=510, separators=",.", hovermode="closest",
+        margin=dict(t=65, b=80, l=12, r=12),
+        legend=dict(orientation="h", x=0.5, xanchor="center", y=1.03,
+                    yanchor="bottom", traceorder="normal", itemclick=False, itemdoubleclick=False),
+        uniformtext=dict(minsize=10, mode="hide"),
+        xaxis=dict(tickmode="array", tickvals=list(range(5)) + list(range(6, 11)),
+                   ticktext=[*STOFFE, "<b>SEC</b>"] * 2, range=[-0.65, 10.65],
+                   showgrid=False, zeroline=False, fixedrange=True),
+        yaxis=dict(title="Gesamtrückhalt [%]", range=[0, 115], dtick=20, fixedrange=True),
+        yaxis2=dict(title="SEC [kWh/m³ Endprodukt]", overlaying="y", side="right",
+                    range=[0, maximum], dtick=1, showgrid=False, zeroline=False,
+                    color="#B5570D", fixedrange=True))
     return fig
 
 
@@ -396,10 +423,11 @@ aktiv = konzepte[variante]
 st.markdown("""<div class="mw-header"><small>AIX-DEZI &nbsp; / &nbsp; STEP CONSULTING</small>
 <h1>Meerwasserentsalzung</h1>Vergleich der Umkehrosmose mit und ohne vorgeschaltete Nanofiltration</div>""",
             unsafe_allow_html=True)
+flussbild(aktiv, modul)
+
 einzel, vergleich = st.tabs(["Bilanz & Stoffströme", "Konzeptvergleich"])
 
 with einzel:
-    flussbild(aktiv, modul)
     kennzahlen = [
         ("Wasserausbeute", de(100 * aktiv.menge / zulauf, 0) + " %"),
         ("TDS im Produkt", de(aktiv.produkt[0], 1) + " mg/L"),
@@ -434,14 +462,27 @@ with vergleich:
     tabelle(pd.DataFrame(ausgabe, columns=["Konzept", "Stufe", "SEC [kWh/m³]",
              *[f"Rückhalt {s} [%]" for s in STOFFE]]), f"Vergleich_Modul_{modul}.csv")
     st.caption("SEC je m³ Stufenpermeat bzw. Endprodukt. Rückhalt bezogen auf den jeweiligen Stufenzulauf bzw. das Rohwasser.")
+    st.subheader("Gesamtrückhalt und Energieverbrauch")
+    st.caption(f"Modul {modul} · NF-Druck {de(druck, 1)} bar · Rohwasser in mg/L · " +
+               " / ".join(f"{s} {de(v, 2 if s == 'Bor' else 0)}" for s, v in zip(STOFFE, roh)))
+    st.plotly_chart(vergleich_diagramm(uo, kombi), width="stretch", key="mw_gesamtvergleich",
+                    config={"displaylogo": False, "toImageButtonOptions": {
+                        "filename": f"Meerwasser_Modul_{modul}_Vergleich", "width": 1300,
+                        "height": 550, "scale": 2}})
+    st.caption("Über den Säulen steht der Gesamtwert. Links gilt der Rückhalt in %, "
+               "mit Stufenbeiträgen in Prozentpunkten (PP) bezogen auf das Rohwasser. "
+               "Rechts gilt die SEC je m³ Endprodukt. Rundungsdifferenzen sind im angezeigten "
+               "UO-Anteil ausgeglichen. Die Detailwerte erscheinen beim Überfahren der Säulen.")
     l, r = st.columns(2)
     with l:
         st.subheader("Energie je m³ Endprodukt")
         fig = go.Figure()
         for name, farbe in [("UO", BLAU), ("NF", GRUEN)]:
             werte = [k.beitraege.get(name, 0) for k in konzepte.values()]
+            anzeige = [round(k.sec, 2) - round(k.beitraege.get("NF", 0), 2)
+                       if name == "UO" else v for k, v in zip(konzepte.values(), werte)]
             fig.add_bar(name=name, x=list(konzepte), y=werte, marker_color=farbe,
-                        text=[de(v, 2) if v else "" for v in werte], textposition="inside")
+                        text=[de(v, 2) if v else "" for v in anzeige], textposition="inside")
         diagramm(fig, "kWh/m³ Produktwasser", "energie", "stack")
     with r:
         st.subheader("Wasserausbeute")
@@ -451,13 +492,6 @@ with vergleich:
             fig.add_bar(name=name, x=list(konzepte), y=werte, marker_color=farbe,
                         text=[volumen(v) for v in werte], textposition="inside")
         diagramm(fig, "Volumenstrom [m³/h]", "wasser", "stack")
-    st.subheader("Gesamtrückhalt")
-    st.caption(f"Modul {modul} · NF-Druck {de(druck, 1)} bar · Rohwasser in mg/L · " +
-               " / ".join(f"{s} {de(v, 2 if s == 'Bor' else 0)}" for s, v in zip(STOFFE, roh)))
-    st.plotly_chart(rueckhalt_diagramm(uo, kombi), width="stretch", key="rueckhalt",
-                    config={"displaylogo": False})
-    st.caption("Über den Balken steht der Gesamtrückhalt in %. Die Beiträge von NF und UO "
-               "sind in Prozentpunkten bezogen auf das Rohwasser angegeben.")
     st.subheader("Qualität des Produktwassers")
     tabelle(pd.DataFrame([[name, *k.produkt] for name, k in konzepte.items()],
             columns=["Konzept", *[s+" [mg/L]" for s in STOFFE]]), f"Produktwasser_{modul}.csv")

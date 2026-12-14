@@ -234,10 +234,19 @@ def volumen(q):
     return de(q, 2).rstrip("0").rstrip(",") + " m³/h"
 
 
+MODULE = ("A", "B")
+STANDARD_MODUL = "B"
+STANDARD_DRUCK = 5.0
+STANDARD_ROHWASSER = (35000, 3.40, 764, 306)
+
+
 def reset():
-    for key in list(st.session_state):
-        if key.startswith("mw_"):
-            del st.session_state[key]
+    # Nur Eingaben zuruecksetzen, das Anlagenkonzept bleibt ausgewaehlt.
+    st.session_state["mw_modul"] = STANDARD_MODUL
+    st.session_state["mw_druck"] = STANDARD_DRUCK
+    st.session_state["mw_zulauf"] = ZULAUF
+    for stoff, wert in zip(STOFFE, STANDARD_ROHWASSER):
+        st.session_state["mw_" + stoff] = wert
 
 
 def klassisches_svg(konzept, modul):
@@ -402,15 +411,15 @@ with st.sidebar:
     variante = st.radio("Anlagenkonzept", ["UO", "NF + UO"], index=1,
                         horizontal=True, key="mw_konzept")
     with st.expander("NF – Nanofiltration", expanded=True):
-        modul = st.radio("Membranmodul", ["A", "B"], index=1, key="mw_modul",
+        modul = st.radio("Membranmodul", MODULE, index=MODULE.index(STANDARD_MODUL), key="mw_modul",
                          horizontal=True, format_func=lambda m: "Modul " + m)
-        druck = st.slider("NF-Druck [bar]", 4.0, 14.0, 5.0, 0.1, key="mw_druck")
+        druck = st.slider("NF-Druck [bar]", 4.0, 14.0, STANDARD_DRUCK, 0.1, key="mw_druck")
     st.subheader("Rohwasser")
     zulauf = st.number_input("Zulaufvolumenstrom [m³/h]", min_value=0.01,
                              value=ZULAUF, step=10.0, format="%.2f", key="mw_zulauf")
     roh = []
     for stoff, (lo, hi), start, schritt in zip(STOFFE, GRENZEN,
-            (35000, 3.40, 764, 306), (100, 0.01, 1, 1)):
+            STANDARD_ROHWASSER, (100, 0.01, 1, 1)):
         key = "mw_" + stoff
         roh.append(st.slider(f"{stoff} [mg/L]", lo, hi, start,
                              schritt, key=key))

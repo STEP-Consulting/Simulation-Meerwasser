@@ -188,20 +188,32 @@ def simuliere(modul, roh, druck, mit_nf, zulauf=ZULAUF):
 st.set_page_config(page_title="AIX-DEZI · Meerwasser", page_icon="🌊", layout="wide",
                    initial_sidebar_state="expanded")
 
-# Optionaler Zugriffsschutz für Testinstanzen. Keine Zugangsdaten im Repository.
-password = os.getenv("APP_PASSWORD")
-if not password:
-    try:
-        password = st.secrets.get("APP_PASSWORD")
-    except FileNotFoundError:
-        password = None
-if password and not st.session_state.get("angemeldet"):
+# APP_PASSWORD hat Vorrang vor dem lokalen Standardpasswort.
+import hashlib
+
+
+def passwort_gueltig(eingabe):
+    password = os.getenv("APP_PASSWORD")
+    if not password:
+        try:
+            password = st.secrets.get("APP_PASSWORD")
+        except FileNotFoundError:
+            password = None
+    if password:
+        return hmac.compare_digest(eingabe.encode(), str(password).encode())
+    salt = bytes.fromhex("f625f5c094adce0ffd40f32e7da1af1e")
+    erwartet = bytes.fromhex("a83356158b49a38197cd496a3f863754ad158589b6cb0e0851d66579d44f2d5b")
+    pruefwert = hashlib.pbkdf2_hmac("sha256", eingabe.encode(), salt, 600_000)
+    return hmac.compare_digest(pruefwert, erwartet)
+
+
+if not st.session_state.get("meerwasser_angemeldet"):
     st.title("AIX-DEZI · Meerwasserentsalzung")
     with st.form("login"):
         eingabe = st.text_input("Passwort", type="password")
         if st.form_submit_button("Anmelden"):
-            if hmac.compare_digest(eingabe.encode(), str(password).encode()):
-                st.session_state.angemeldet = True
+            if passwort_gueltig(eingabe):
+                st.session_state.meerwasser_angemeldet = True
                 st.rerun()
             st.error("Bitte prüfe das Passwort.")
     st.stop()

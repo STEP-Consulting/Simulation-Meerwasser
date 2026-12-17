@@ -1,32 +1,30 @@
-"""AIX-DEZI, Fall 3. Stützpunkte und Gleichungen aus E190(TP05)15-1, Daten A/B und Modell A/B."""
+"""AIX-DEZI, Fall 3: Rechenmodell UO und NF + UO.
+
+Basis (50 % Ausbeute): Stützpunkte aus E190(TP05)15-1, Daten A/B und Modell A/B.
+UO-Ausbeute > 50 %: Änderungen aus WAVE (18 °C) relativ zum 50-%-Lauf.
+"""
 from dataclasses import dataclass
 from functools import lru_cache
 
 import numpy as np
 
+# --- Grenzen und Konstanten -------------------------------------------------
 STOFFE = ("TDS", "Bor", "Mg²⁺", "Ca²⁺")
 GRENZEN = ((35000, 42000), (3.06, 3.78), (764, 1290), (306, 453))
-NF_MESSBEREICHE = {
-    "A": ((35000, 42000), (3.06, 3.40), (764, 1290), (306, 401)),
-    "B": ((35000, 42000), (3.40, 3.78), (764, 1220), (306, 453)),
-}
-ZULAUF = 1000.0  # Standardwert in m³/h
-AUSBEUTE = 0.50  # Standardausbeute je Stufe
+ZULAUF = 1000.0  # m³/h
+AUSBEUTE = 0.50  # NF fest, UO Standard
 UO_AUSBEUTE_GRENZEN = (0.50, 0.59)
+NF_DRUCK_GRENZEN = (4.0, 14.0)
+NF_DRUCK_GEMESSEN = (5.0, 12.0)
 WIRKUNGSGRAD = 0.70
 UO_IONEN = 0.995  # Modellannahme für Mg und Ca
 
-# WAVE-Stützpunkte bei 18,0 °C (Rotes Meer): (Ausbeute [0..1], Feed-Druck [bar], SEC [kWh/m³])
-WAVE_UO_18C = (
-    (0.50, 65.5, 4.56),
-    (0.52, 67.6, 4.53),
-    (0.54, 70.1, 4.52),
-    (0.55, 71.5, 4.53),
-    (0.56, 73.0, 4.53),
-    (0.58, 76.2, 4.57),
-    (0.59, 79.7, 4.70),
-)
+NF_MESSBEREICHE = {
+    "A": ((34700, 34800), (3.06, 3.40), (764, 1290), (306, 401)),
+    "B": ((27800, 34700), (3.40, 3.78), (764, 1220), (306, 453)),
+}
 
+# --- Messdaten --------------------------------------------------------------
 # Druck [bar], dann je Stoff Feed und Permeat [mg/L] in der Reihenfolge STOFFE.
 NF_DATEN = {
     "A": [
@@ -41,7 +39,8 @@ NF_DATEN = {
         (12, 27800, 20500, 3.78, 3.54, 1220, 10.9, 453, 17.4),
     ],
 }
-# UO: Druck, TDS-Paar, Bor-Paar und SEC [kWh/m³ Stufenpermeat].
+
+# UO: Druck, TDS Feed/Permeat, Bor Feed/Permeat, SEC [kWh/m³ Stufenpermeat].
 REFERENZ = [
     (57.2, 35000, 166.9659894488673, 4.5, 0.71, 3.98),
     (66.7, 42000, 170.09593119417897, 4.5, 0.95, 4.64),
@@ -57,7 +56,21 @@ NACH_NF = {
     ],
 }
 
+# WAVE bei 18 °C: Ausbeute, Feed-Druck [bar], SEC [kWh/m³], Permeat-TDS, Permeat-Bor [mg/L].
+# Permeatwerte bei 59 % aus dem Trend bis 58 % fortgeschrieben, weil der WAVE-Lauf
+# eine andere Elementanzahl hat (dort 266,7 mg/L TDS und 0,89 mg/L Bor).
+WAVE_UO_18C = np.array([
+    (0.50, 65.5, 4.56, 251.5, 0.89),
+    (0.52, 67.6, 4.53, 260.7, 0.90),
+    (0.54, 70.1, 4.52, 270.8, 0.91),
+    (0.55, 71.5, 4.53, 276.4, 0.92),
+    (0.56, 73.0, 4.53, 282.0, 0.93),
+    (0.58, 76.2, 4.57, 294.2, 0.94),
+    (0.59, 79.7, 4.70, 300.3, 0.945),
+])
 
+
+# --- Regressionen -----------------------------------------------------------
 def regression(daten, anzahl):
     """Je Stoff R = a + b * Feedkonzentration + d * Druck."""
     koeffizienten = []
@@ -70,10 +83,8 @@ def regression(daten, anzahl):
 
 @lru_cache(maxsize=1)
 def uo_modell():
-    """MWUO1 bis MWUO6 jeweils einmal, analog zu Modell B, Zeilen 36–41."""
     uo = np.array(REFERENZ + NACH_NF["B"] + NACH_NF["A"])
-    energie = np.polyfit(uo[:, 0], uo[:, -1], 1)
-    return regression(uo, 2), energie
+    return regression(uo, 2), np.polyfit(uo[:, 0], uo[:, -1], 1)
 
 
 @lru_cache(maxsize=2)
@@ -81,6 +92,7 @@ def nf_modell(modul):
     return regression(np.array(NF_DATEN[modul]), 4)
 
 
+# --- Datenstrukturen --------------------------------------------------------
 @dataclass
 class Stufe:
     name: str
@@ -98,6 +110,10 @@ class Stufe:
     @property
     def produktmenge(self):
         return self.menge * self.ausbeute
+
+    @property
+    def konzentratmenge(self):
+        return self.menge - self.produktmenge
 
     @property
     def konzentrat(self):
@@ -132,77 +148,94 @@ class Konzept:
     def stroeme(self):
         zulauf = self.stufen[0].menge
         yield "Rohwasser", zulauf, self.stufen[0].feed
-        for stufe in self.stufen:
-            name = "NF-Permeat / UO-Feed" if stufe.name == "NF" else "UO-Permeat / Produkt"
-            yield name, stufe.produktmenge, stufe.permeat
-            yield stufe.name + "-Konzentrat", stufe.menge - stufe.produktmenge, stufe.konzentrat
+        for s in self.stufen:
+            name = "NF-Permeat / UO-Feed" if s.name == "NF" else "UO-Permeat / Produkt"
+            yield name, s.produktmenge, s.permeat
+            yield s.name + "-Konzentrat", s.konzentratmenge, s.konzentrat
         if len(self.stufen) == 2:
-            fracht = sum((s.menge - s.produktmenge) * s.konzentrat for s in self.stufen)
-            yield "Gesamtkonzentrat", zulauf - self.menge, fracht / (zulauf - self.menge)
+            menge = sum(s.konzentratmenge for s in self.stufen)
+            fracht = sum(s.konzentratmenge * s.konzentrat for s in self.stufen)
+            yield "Gesamtkonzentrat", menge, fracht / menge
 
 
+# --- Stufen -----------------------------------------------------------------
+def _zahl(wert):
+    return f"{wert:g}".replace(".", ",")
+
+
+def _begrenze(r, stufe, hinweise):
+    betroffen = [s for s, wert in zip(STOFFE, r) if not 0 <= wert <= 1]
+    if betroffen:
+        hinweise.append(f"{stufe}-Rückhalt auf 0 bis 100 % begrenzt: {', '.join(betroffen)}.")
+    return np.clip(r, 0, 1)
+
+
+def _nf_stufe(modul, feed, druck, menge, hinweise):
+    werte = feed.copy()
+    for stoff, wert, (lo, hi) in zip(STOFFE, feed, NF_MESSBEREICHE[modul]):
+        if not lo <= wert <= hi:
+            hinweise.append(f"NF-Modul {modul}: {stoff} außerhalb der Messwerte "
+                            f"({_zahl(lo)}–{_zahl(hi)} mg/L).")
+    if modul == "A":
+        # TDS-Regression nur innerhalb der Messwerte auswerten
+        werte[0] = np.clip(feed[0], *NF_MESSBEREICHE["A"][0])
+    lo, hi = NF_DRUCK_GEMESSEN
+    if not lo <= druck <= hi:
+        hinweise.append(f"NF-Druck außerhalb der Messspanne ({_zahl(lo)}–{_zahl(hi)} bar).")
+
+    a, b, d = nf_modell(modul)
+    r = _begrenze(a + b * werte + d * druck, "NF", hinweise)
+    sec = druck / (36 * WIRKUNGSGRAD * AUSBEUTE)
+    return Stufe("NF", menge, feed, druck, sec, r)
+
+
+def _uo_stufe(feed, punkte, ausbeute, menge, hinweise):
+    punkt1, punkt2 = punkte
+    faktor = (feed[0] - punkt1[1]) / (punkt2[1] - punkt1[1])
+    if not 0 <= faktor <= 1:
+        hinweise.append("UO-Druck außerhalb der beiden TDS-Stützpunkte extrapoliert.")
+    p_basis = punkt1[0] + faktor * (punkt2[0] - punkt1[0])
+
+    # WAVE-Werte bei der gewählten Ausbeute und bei 50 %
+    x = WAVE_UO_18C[:, 0]
+    neu = np.array([np.interp(ausbeute, x, spalte) for spalte in WAVE_UO_18C[:, 1:].T])
+    start = WAVE_UO_18C[0, 1:]
+    delta_p, delta_sec = neu[:2] - start[:2]
+
+    koeffizienten, energie = uo_modell()
+    a, b, d = koeffizienten
+    r_basis = a + b * feed[:2] + d * p_basis
+    r_tds_bor = 1 - (1 - r_basis) * neu[2:] / start[2:]
+    r = _begrenze(np.r_[r_tds_bor, UO_IONEN, UO_IONEN], "UO", hinweise)
+
+    if not np.isclose(ausbeute, AUSBEUTE):
+        hinweise.append(f"UO-Ausbeute {_zahl(round(100 * ausbeute, 1))} %: Änderungen aus "
+                        "WAVE (18 °C) auf das Basismodell übertragen.")
+    sec = float(np.polyval(energie, p_basis) + delta_sec)
+    return Stufe("UO", menge, feed, float(p_basis + delta_p), sec, r, ausbeute)
+
+
+# --- Einstiegspunkt ---------------------------------------------------------
 def simuliere(modul, roh, druck, mit_nf, zulauf=ZULAUF, uo_ausbeute=AUSBEUTE):
     if not np.isfinite(zulauf) or zulauf <= 0:
         raise ValueError("Der Zulaufvolumenstrom muss positiv und endlich sein.")
-    if len(roh) != 4 or (mit_nf and (modul not in NF_DATEN or not 4 <= druck <= 14)):
-        raise ValueError("Modul, Feed oder NF-Druck ungültig.")
-    if any(not low <= wert <= high for wert, (low, high) in zip(roh, GRENZEN)):
+    if len(roh) != len(STOFFE) or any(
+            not lo <= wert <= hi for wert, (lo, hi) in zip(roh, GRENZEN)):
         raise ValueError("Rohwasser außerhalb des Eingabebereichs.")
-    lo_ausb, hi_ausb = UO_AUSBEUTE_GRENZEN
-    if not np.isfinite(uo_ausbeute) or not lo_ausb <= uo_ausbeute <= hi_ausb:
-        raise ValueError(f"Die UO-Ausbeute muss zwischen {lo_ausb:.2f} und {hi_ausb:.2f} liegen.")
+    if mit_nf and (modul not in NF_DATEN
+                   or not NF_DRUCK_GRENZEN[0] <= druck <= NF_DRUCK_GRENZEN[1]):
+        raise ValueError("Modul oder NF-Druck ungültig.")
+    if not UO_AUSBEUTE_GRENZEN[0] <= uo_ausbeute <= UO_AUSBEUTE_GRENZEN[1]:
+        raise ValueError("Die UO-Ausbeute muss zwischen 50 und 59 % liegen.")
 
-    uo, energie = uo_modell()
     feed = np.asarray(roh, dtype=float)
     menge = zulauf
-    stufen = []
-    hinweise = []
-
+    stufen, hinweise = [], []
     if mit_nf:
-        nf = nf_modell(modul)
-        for stoff, wert, (lo, hi) in zip(STOFFE[1:], feed[1:], NF_MESSBEREICHE[modul][1:]):
-            if not lo <= wert <= hi:
-                bereich = f"{lo}–{hi}".replace(".", ",")
-                hinweise.append(f"NF-Modul {modul} extrapoliert für {stoff} außerhalb von {bereich} mg/L.")
-        werte = feed.copy()
-        if modul == "A":
-            werte[0] = np.clip(feed[0], 34700, 34800)
-            hinweise.append("Modul A berechnet den TDS-Rückhalt am oberen Messwert von 34.800 mg/L. Für die Bilanz gilt der eingegebene TDS.")
-        else:
-            hinweise.append("Der TDS-Rückhalt für Modul B ist über die gemessenen 27.800–34.700 mg/L hinaus extrapoliert.")
-        if not 5 <= druck <= 12:
-            hinweise.append("Der NF-Druck liegt außerhalb der Messspanne von 5 bis 12 bar.")
-        a, b, d = nf
-        r = a + b * werte + d * druck
-        if np.any((r < 0) | (r > 1)):
-            hinweise.append("Das Modell begrenzt den NF-Rückhalt auf 0 bis 100 %.")
-        sec = druck / (36 * WIRKUNGSGRAD * AUSBEUTE)
-        stufe = Stufe("NF", menge, feed, druck, sec, np.clip(r, 0, 1), ausbeute=AUSBEUTE)
-        stufen.append(stufe)
-        feed, menge = stufe.permeat, stufe.produktmenge
-
-    punkt1, punkt2 = NACH_NF[modul] if mit_nf else REFERENZ
-    faktor = (feed[0] - punkt1[1]) / (punkt2[1] - punkt1[1])
-    if not 0 <= faktor <= 1:
-        hinweise.append("Der UO-Druck ist aus dem TDS außerhalb der beiden UO-Stützpunkte extrapoliert.")
-    p_uo_basis = punkt1[0] + faktor * (punkt2[0] - punkt1[0])
-
-  # Aus WAVE nur die Änderung gegenüber 50 % auf das Basismodell übertragen
-    ausbeuten, druecke, secs = zip(*WAVE_UO_18C)
-    delta_p = float(np.interp(uo_ausbeute, ausbeuten, druecke)) - druecke[0]
-    delta_sec = float(np.interp(uo_ausbeute, ausbeuten, secs)) - secs[0]
-    p_uo = p_uo_basis + delta_p
-    sec_uo = float(np.polyval(energie, p_uo_basis)) + delta_sec
-
-    if not np.isclose(uo_ausbeute, AUSBEUTE):
-        anzeige = f"{uo_ausbeute * 100:.1f}".replace(".", ",")
-        hinweise.append(
-            f"UO-Ausbeute {anzeige} %: Druck- und SEC-Änderung aus den 18-°C-WAVE-Läufen übertragen."
-        )
-
-    a, b, d = uo
-    r = np.r_[a + b * feed[:2] + d * p_uo, UO_IONEN, UO_IONEN]
-    if np.any((r < 0) | (r > 1)):
-        hinweise.append("Das Modell begrenzt den UO-Rückhalt auf 0 bis 100 %.")
-    stufen.append(Stufe("UO", menge, feed, p_uo, sec_uo, np.clip(r, 0, 1), ausbeute=uo_ausbeute))
+        nf = _nf_stufe(modul, feed, druck, menge, hinweise)
+        stufen.append(nf)
+        feed, menge = nf.permeat, nf.produktmenge
+    punkte = NACH_NF[modul] if mit_nf else REFERENZ
+    stufen.append(_uo_stufe(feed, punkte, uo_ausbeute, menge, hinweise))
     return Konzept(stufen, hinweise)
+    

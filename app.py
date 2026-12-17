@@ -415,6 +415,7 @@ with st.sidebar:
                          horizontal=True, format_func=lambda m: "Modul " + m)
         druck = st.slider("NF-Druck [bar]", 4.0, 14.0, STANDARD_DRUCK, 0.1, key="mw_druck")
     st.subheader("Rohwasser")
+
     zulauf = st.number_input("Zulaufvolumenstrom [m³/h]", min_value=0.01,
                              value=ZULAUF, step=10.0, format="%.2f", key="mw_zulauf")
     roh = []
@@ -423,6 +424,11 @@ with st.sidebar:
         key = "mw_" + stoff
         roh.append(st.slider(f"{stoff} [mg/L]", lo, hi, start,
                              schritt, key=key))
+                uo_ausbeute = st.slider("UO-Ausbeute [%]", 50.0, 59.0, 50.0, 0.5, key="mw_uo_ausbeute") / 100.0
+konzepte = {
+    name: simuliere(modul, roh, druck, name == "NF + UO", zulauf, uo_ausbeute=uo_ausbeute)
+    for name in ("UO", "NF + UO")
+}
     st.caption(f"{volumen(zulauf)} Zulauf · 50 % Ausbeute je Stufe")
     st.button("Standardwerte wiederherstellen", on_click=reset, width="stretch")
 

@@ -187,20 +187,17 @@ def simuliere(modul, roh, druck, mit_nf, zulauf=ZULAUF, uo_ausbeute=AUSBEUTE):
         hinweise.append("Der UO-Druck ist aus dem TDS außerhalb der beiden UO-Stützpunkte extrapoliert.")
     p_uo_basis = punkt1[0] + faktor * (punkt2[0] - punkt1[0])
 
-    ausbeuten_wave = [w[0] for w in WAVE_UO_18C]
-    druecke_wave = [w[1] for w in WAVE_UO_18C]
-    secs_wave = [w[2] for w in WAVE_UO_18C]
+  # Aus WAVE nur die Änderung gegenüber 50 % auf das Basismodell übertragen
+    ausbeuten, druecke, secs = zip(*WAVE_UO_18C)
+    delta_p = float(np.interp(uo_ausbeute, ausbeuten, druecke)) - druecke[0]
+    delta_sec = float(np.interp(uo_ausbeute, ausbeuten, secs)) - secs[0]
+    p_uo = p_uo_basis + delta_p
+    sec_uo = float(np.polyval(energie, p_uo_basis)) + delta_sec
 
-    if np.isclose(uo_ausbeute, AUSBEUTE):
-        p_uo = p_uo_basis
-        sec_uo = float(np.polyval(energie, p_uo))
-    else:
-        # Druckverschiebung gegenüber dem 50-%-WAVE-Basispunkt (65,5 bar) auf den jeweiligen UO-Feed übertragen
-        delta_p = float(np.interp(uo_ausbeute, ausbeuten_wave, druecke_wave)) - druecke_wave[0]
-        p_uo = p_uo_basis + delta_p
-        sec_uo = float(np.interp(uo_ausbeute, ausbeuten_wave, secs_wave))
+    if not np.isclose(uo_ausbeute, AUSBEUTE):
+        anzeige = f"{uo_ausbeute * 100:.1f}".replace(".", ",")
         hinweise.append(
-            f"UO-Ausbeute auf {uo_ausbeute * 100:.1f} % gesetzt (Druck- und SEC-Anpassung aus 18-°C-WAVE-Stützpunkten)."
+            f"UO-Ausbeute {anzeige} %: Druck- und SEC-Änderung aus den 18-°C-WAVE-Läufen übertragen."
         )
 
     a, b, d = uo

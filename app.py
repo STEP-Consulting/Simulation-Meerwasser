@@ -245,9 +245,9 @@ def reset():
     st.session_state["mw_modul"] = STANDARD_MODUL
     st.session_state["mw_druck"] = STANDARD_DRUCK
     st.session_state["mw_zulauf"] = ZULAUF
+    st.session_state["mw_uo_ausbeute"] = 50.0
     for stoff, wert in zip(STOFFE, STANDARD_ROHWASSER):
         st.session_state["mw_" + stoff] = wert
-
 
 def klassisches_svg(konzept, modul):
     """Gemeinsamer Maßstab und Stromdaten aus der Wasser- und Stoffbilanz."""
@@ -418,17 +418,15 @@ with st.sidebar:
 
     zulauf = st.number_input("Zulaufvolumenstrom [m³/h]", min_value=0.01,
                              value=ZULAUF, step=10.0, format="%.2f", key="mw_zulauf")
+    uo_ausbeute = (
+        st.slider("UO-Ausbeute [%]", 50.0, 59.0, 50.0, 0.5, key="mw_uo_ausbeute") / 100.0
+    )
     roh = []
     for stoff, (lo, hi), start, schritt in zip(STOFFE, GRENZEN,
             STANDARD_ROHWASSER, (100, 0.01, 1, 1)):
         key = "mw_" + stoff
         roh.append(st.slider(f"{stoff} [mg/L]", lo, hi, start,
                              schritt, key=key))
-                uo_ausbeute = st.slider("UO-Ausbeute [%]", 50.0, 59.0, 50.0, 0.5, key="mw_uo_ausbeute") / 100.0
-konzepte = {
-    name: simuliere(modul, roh, druck, name == "NF + UO", zulauf, uo_ausbeute=uo_ausbeute)
-    for name in ("UO", "NF + UO")
-}
     st.caption(f"{volumen(zulauf)} Zulauf · 50 % Ausbeute je Stufe")
     st.button("Standardwerte wiederherstellen", on_click=reset, width="stretch")
 

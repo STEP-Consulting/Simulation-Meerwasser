@@ -1,6 +1,5 @@
 
-Unterhaltung mit Gemini
-ok ich hab hier ein programm simuliert, das ich in einigen aspekten noch verbessern will, aber hier ist vorerst mal der code: """Streamlit-Prototyp für den Meerwassercase von AIX-DEZI."""
+ """Streamlit-Prototyp für den Meerwassercase von AIX-DEZI."""
 
 import hmac
 

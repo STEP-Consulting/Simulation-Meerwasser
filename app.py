@@ -356,10 +356,7 @@ with st.expander("Modellannahmen und Gültigkeitsbereich"):
     st.write(f"Bei {de(100 * uo_ausbeute, 1)} % UO-Ausbeute benötigt die Kombination "
              f"{de(1 / uo_ausbeute)} m³ NF-Permeat je m³ Endprodukt. "
              "Die Energieangaben enthalten keine zusätzliche Energierückgewinnung oder Nebenaggregate.")
-    st.write("Eine UO-Ausbeute über 50 % wird über die Änderungen aus den WAVE-Läufen bei 18 °C "
-             "(Rotes Meer) abgebildet: Druck und SEC verschieben sich gegenüber dem 50-%-Lauf, "
-             "Permeat-TDS und Bor skalieren mit dem WAVE-Verlauf. Die Werte bei 59 % sind aus dem "
-             "Trend bis 58 % fortgeschrieben, da der WAVE-Lauf dort mit anderer Elementanzahl "
-             "gerechnet wurde. Die Rückhalte für Mg und Ca bleiben ausbeuteunabhängig.")
+    st.write("Eine UO-Ausbeute über 50 %"
+             "Die Rückhalte für Mg und Ca bleiben ausbeuteunabhängig.")
     st.write("Das Modell beruht auf zwei NF-Feedmatrizen pro Modul. Frei kombinierte Eingaben können "
              "davon abweichen. Die Borprognose der UO ist vorläufig.")
